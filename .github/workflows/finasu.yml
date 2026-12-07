@@ -16,7 +16,7 @@ jobs:
         with:
           path: kernel
 
-            - name: Clone FinaSU & Toolchain & AnyKernel3
+      - name: Clone FinaSU & Toolchain & AnyKernel3
         run: |
           git clone https://github.com/LyraVoid/FinaSU.git finasu
           mkdir -p clang && curl -fSL https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz | tar -xz -C clang
@@ -26,7 +26,6 @@ jobs:
         working-directory: kernel
         run: |
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
-          # Change vendor/munch_defconfig to munch_defconfig if your repo puts it in arch/arm64/configs/
           make O=out ARCH=arm64 vendor/munch_defconfig
           scripts/config --file out/.config \
             --enable KSU \
