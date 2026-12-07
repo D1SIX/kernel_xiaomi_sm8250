@@ -91,6 +91,15 @@ jobs:
               cleaned = re.sub(r"-mcpu=(?=\s|$)", "", "".join(out))
               with open(path, "w") as f:
                   f.write(cleaned)
+
+          with open("include/linux/module.h", "r") as f:
+              hdr = f.read()
+          if "MODULE_IMPORT_NS" not in hdr:
+              idx = hdr.rfind("#endif")
+              patch = "#ifndef MODULE_IMPORT_NS\n#define MODULE_IMPORT_NS(ns) MODULE_INFO(import_ns, #ns)\n#endif\n\n"
+              hdr = hdr[:idx] + patch + hdr[idx:]
+              with open("include/linux/module.h", "w") as f:
+                  f.write(hdr)
           '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
           MAKE_ARGS=(
