@@ -203,6 +203,38 @@ jobs:
                   with open(path, "w") as f:
                       f.write(new_src)
           '
+          python3 -c '
+          import re
+
+          path = "drivers/kernelsu/infra/file_wrapper.c"
+          with open(path, "r") as f:
+              src = f.read()
+          orig_src = src
+
+          # 4.19 has no file_operations.iopoll (5.1+) or .remap_file_range (4.20+).
+          # 1) drop the assignments that fill those fields
+          src = re.sub(r"^[ \t]*p->ops\.(?:iopoll|remap_file_range)[ \t]*=[^;]*;[ \t]*\n", "", src, flags=re.M)
+
+          # 2) disable the wrapper functions that dereference them
+          def disable_func(text, name):
+              m = re.search(r"^[^\n;{}#]*\b" + name + r"\s*\([^)]*\)\s*\{", text, flags=re.M)
+              if not m:
+                  return text
+              end = re.compile(r"\n\}[ \t]*(?:\n|$)").search(text, m.end())
+              if not end:
+                  return text
+              return text[:m.start()] + "#if 0 /* not available on 4.19 */\n" + text[m.start():end.end()] + "#endif\n" + text[end.end():]
+
+          for fn in ("ksu_wrapper_iopoll", "ksu_wrapper_remap_file_range"):
+              src = disable_func(src, fn)
+
+          if src != orig_src:
+              with open(path, "w") as f:
+                  f.write(src)
+              print("file_wrapper.c patched for 4.19")
+          else:
+              print("file_wrapper.c: nothing to patch")
+          '
           MAKE_ARGS=(
             O=out
             ARCH=arm64
@@ -301,3 +333,4 @@ jobs:
         with:
           name: FinaSU-munch-4.19.157
           path: FinaSU-munch-4.19.157.zip
+          
