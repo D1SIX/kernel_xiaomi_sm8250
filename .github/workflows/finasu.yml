@@ -63,7 +63,7 @@ jobs:
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           sed -i 's/-mllvm -regalloc-enable-advisor=[^ ]*//g; s/-regalloc-enable-advisor=[^ ]*//g' Makefile arch/arm64/Makefile
           python3 -c '
-          import re
+          import os, re
           for path in ("Makefile", "arch/arm64/Makefile"):
               with open(path, "r") as f:
                   text = f.read()
@@ -100,6 +100,10 @@ jobs:
               hdr = hdr[:idx] + patch + hdr[idx:]
               with open("include/linux/module.h", "w") as f:
                   f.write(hdr)
+
+          if not os.path.exists("include/linux/pgtable.h"):
+              with open("include/linux/pgtable.h", "w") as f:
+                  f.write("#ifndef _LINUX_PGTABLE_H\n#define _LINUX_PGTABLE_H\n\n#include <linux/mm_types.h>\n#include <asm/pgtable.h>\n\n#endif\n")
           '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
           MAKE_ARGS=(
