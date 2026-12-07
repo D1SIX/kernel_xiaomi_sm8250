@@ -113,12 +113,16 @@ jobs:
             exit 1
           fi
           scripts/config --file out/.config \
+            --enable DEBUG_KERNEL \
+            --enable KALLSYMS \
+            --enable KALLSYMS_ALL \
             --enable KSU \
             --enable KPROBES \
-            --enable KALLSYMS_ALL \
             --enable EXT4_FS \
             --enable OVERLAY_FS
           make "${MAKE_ARGS[@]}" olddefconfig
+          grep -E "^CONFIG_(DEBUG_KERNEL|KALLSYMS|KALLSYMS_ALL|KSU|KPROBES)=" out/.config
+          grep -q "^CONFIG_KALLSYMS_ALL=y" out/.config
 
       - name: Compile Kernel
         working-directory: kernel
