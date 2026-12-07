@@ -62,13 +62,51 @@ jobs:
         run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
           sed -i 's/-mllvm -regalloc-enable-advisor=[^ ]*//g; s/-regalloc-enable-advisor=[^ ]*//g' Makefile arch/arm64/Makefile
+          python3 -c '
+          import re
+          for path in ("Makefile", "arch/arm64/Makefile"):
+              with open(path, "r") as f:
+                  text = f.read()
+              out = []
+              i = 0
+              while i < len(text):
+                  if text.startswith("-mcpu=$(", i):
+                      depth = 0
+                      j = i + 6
+                      while j < len(text):
+                          if text[j] == "(":
+                              depth += 1
+                          elif text[j] == ")":
+                              depth -= 1
+                              if depth == 0:
+                                  break
+                          j += 1
+                      if depth == 0:
+                          expr = text[i + 6 : j + 1]
+                          out.append(f"$(if {expr},-mcpu={expr})")
+                          i = j + 1
+                          continue
+                  out.append(text[i])
+                  i += 1
+              cleaned = re.sub(r"-mcpu=(?=\s|$)", "", "".join(out))
+              with open(path, "w") as f:
+                  f.write(cleaned)
+          '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
+          MAKE_ARGS=(
+            O=out
+            ARCH=arm64
+            CC="clang --target=aarch64-linux-gnu"
+            CLANG_TRIPLE=aarch64-linux-gnu-
+            CROSS_COMPILE=aarch64-linux-gnu-
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi-
+          )
           if [ -f arch/arm64/configs/vendor/munch_defconfig ]; then
-            make O=out ARCH=arm64 CC=clang vendor/munch_defconfig
+            make "${MAKE_ARGS[@]}" vendor/munch_defconfig
           elif [ -f arch/arm64/configs/munch_defconfig ]; then
-            make O=out ARCH=arm64 CC=clang munch_defconfig
+            make "${MAKE_ARGS[@]}" munch_defconfig
           elif [ -f arch/arm64/configs/vendor/kona-perf_defconfig ] && [ -f arch/arm64/configs/vendor/xiaomi/munch.config ]; then
-            make O=out ARCH=arm64 CC=clang vendor/kona-perf_defconfig vendor/xiaomi/munch.config
+            make "${MAKE_ARGS[@]}" vendor/kona-perf_defconfig vendor/xiaomi/munch.config
           else
             echo "Could not find a munch defconfig in arch/arm64/configs/"
             find arch/arm64/configs -maxdepth 3 -type f
@@ -81,4 +119,43 @@ jobs:
             --enable EXT4_FS \
             --enable OVERLAY_FS \
             --enable HEADERS_INSTALL
-          make O=out ARCH=arm64 CC=clang
+          make "${MAKE_ARGS[@]}" olddefconfig
+
+      - name: Compile Kernel
+        working-directory: kernel
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC="clang --target=aarch64-linux-gnu" headers_install
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC="clang --target=aarch64-linux-gnu" \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            AR=llvm-ar \
+            NM=llvm-nm \
+            OBJCOPY=llvm-objcopy \
+            OBJDUMP=llvm-objdump \
+            STRIP=llvm-strip \
+            LD=ld.lld \
+            KCFLAGS="-Wno-error" \
+            KSU_REQUIRE_PREINIT=1 \
+            KSU_EXPECTED_SIZE2=0x02cc \
+            KSU_EXPECTED_HASH2=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458 \
+            KSU_SECOND_SIGNATURE_RELEASE=1
+
+      - name: Package AnyKernel3 ZIP
+        run: |
+          rm -rf anykernel3/.git anykernel3/modules anykernel3/ramdisk
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel3/anykernel.sh
+          sed -i 's|block=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|block=auto;|g' anykernel3/anykernel.sh
+          sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' anykernel3/anykernel.sh
+          cp kernel/out/arch/arm64/boot/Image* anykernel3/
+          [ -f kernel/out/arch/arm64/boot/dtb ] && cp kernel/out/arch/arm64/boot/dtb anykernel3/ || true
+          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
+          cd anykernel3 && zip -r9 "$GITHUB_WORKSPACE/FinaSU-munch-4.19.157.zip" *
+
+      - name: Upload AnyKernel3 ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: FinaSU-munch-4.19.157
+          path: FinaSU-munch-4.19.157.zip
