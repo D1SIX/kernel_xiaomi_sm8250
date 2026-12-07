@@ -123,23 +123,70 @@ jobs:
               uahdr = uahdr[:idx] + uapatch + uahdr[idx:]
               with open("include/linux/uaccess.h", "w") as f:
                   f.write(uahdr)
-
-          with open("include/linux/tracepoint.h", "r") as f:
-              tphdr = f.read()
-          if "register_trace_prio_" not in tphdr:
-              idx = tphdr.rfind("#endif")
-              tppatch = (
-                  "#ifndef register_trace_prio_\n"
-                  "#define register_trace_prio_(name, probe, data, prio) register_trace_##name((probe), (data))\n"
-                  "#endif\n"
-                  "#define register_trace_prio_sys_enter(probe, data, prio) register_trace_sys_enter((probe), (data))\n"
-                  "#define register_trace_prio_sys_exit(probe, data, prio) register_trace_sys_exit((probe), (data))\n\n"
-              )
-              tphdr = tphdr[:idx] + tppatch + tphdr[idx:]
-              with open("include/linux/tracepoint.h", "w") as f:
-                  f.write(tphdr)
           '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
+          python3 -c '
+          import glob, re
+
+          def replace_prio_call(match):
+              fn = match.group(1)
+              args_str = match.group(2)
+              # Split top-level comma-separated arguments
+              args = []
+              buf = []
+              depth = 0
+              in_str = None
+              escape = False
+              for ch in args_str:
+                  if escape:
+                      buf.append(ch)
+                      escape = False
+                      continue
+                  if ch == "\\":
+                      buf.append(ch)
+                      escape = True
+                      continue
+                  if in_str:
+                      buf.append(ch)
+                      if ch == in_str:
+                          in_str = None
+                      continue
+                  if ch in ("\"", "\x27"):
+                      buf.append(ch)
+                      in_str = ch
+                      continue
+                  if ch in "([{":
+                      depth += 1
+                      buf.append(ch)
+                  elif ch in ")]}":
+                      depth -= 1
+                      buf.append(ch)
+                  elif ch == "," and depth == 0:
+                      args.append("".join(buf).strip())
+                      buf = []
+                  else:
+                      buf.append(ch)
+              if buf:
+                  args.append("".join(buf).strip())
+              if len(args) == 3:
+                  return f"{fn}({args[0]}, {args[1]})"
+              return match.group(0)
+
+          for path in glob.glob("drivers/kernelsu/**/*.c", recursive=True):
+              with open(path, "r") as f:
+                  src = f.read()
+              new_src = re.sub(
+                  r"\bregister_trace_prio_([A-Za-z0-9_]+)\s*\(([^;]*?)\)\s*;",
+                  lambda m: replace_prio_call(
+                      type("M", (), {"group": lambda self, i: f"register_trace_{m.group(1)}" if i == 1 else m.group(2)})()
+                  ) + ";",
+                  src,
+                  flags=re.DOTALL,
+              )
+              if new_src != src:
+                  with open(path, "w") as f:
+                      f.write(new_src)
+          '
           MAKE_ARGS=(
             O=out
             ARCH=arm64
