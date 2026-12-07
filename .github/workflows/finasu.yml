@@ -123,6 +123,22 @@ jobs:
               uahdr = uahdr[:idx] + uapatch + uahdr[idx:]
               with open("include/linux/uaccess.h", "w") as f:
                   f.write(uahdr)
+
+          with open("include/linux/uaccess.h", "r") as f:
+              uahdr = f.read()
+          if "copy_to_kernel_nofault" not in uahdr:
+              idx = uahdr.rfind("#endif")
+              kpatch = (
+                  "#ifndef copy_to_kernel_nofault\n"
+                  "#define copy_to_kernel_nofault(dst, src, size) probe_kernel_write((dst), (src), (size))\n"
+                  "#endif\n"
+                  "#ifndef copy_from_kernel_nofault\n"
+                  "#define copy_from_kernel_nofault(dst, src, size) probe_kernel_read((dst), (src), (size))\n"
+                  "#endif\n\n"
+              )
+              uahdr = uahdr[:idx] + kpatch + uahdr[idx:]
+              with open("include/linux/uaccess.h", "w") as f:
+                  f.write(uahdr)
           '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
           python3 -c '
