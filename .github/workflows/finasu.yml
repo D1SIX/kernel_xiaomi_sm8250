@@ -114,6 +114,7 @@ jobs:
           fi
           scripts/config --file out/.config \
             --enable DEBUG_KERNEL \
+            --disable SCHED_DEBUG \
             --enable KALLSYMS \
             --enable KALLSYMS_ALL \
             --enable KSU \
@@ -121,7 +122,7 @@ jobs:
             --enable EXT4_FS \
             --enable OVERLAY_FS
           make "${MAKE_ARGS[@]}" olddefconfig
-          grep -E "^CONFIG_(DEBUG_KERNEL|KALLSYMS|KALLSYMS_ALL|KSU|KPROBES)=" out/.config
+          grep -E "^CONFIG_(DEBUG_KERNEL|SCHED_DEBUG|KALLSYMS|KALLSYMS_ALL|KSU|KPROBES)=" out/.config || true
           grep -q "^CONFIG_KALLSYMS_ALL=y" out/.config
 
       - name: Compile Kernel
