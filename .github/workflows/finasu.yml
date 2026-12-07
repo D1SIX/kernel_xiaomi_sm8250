@@ -18,12 +18,42 @@ jobs:
           fetch-depth: 1
 
       - name: Clone FinaSU & Toolchain & AnyKernel3
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           git clone https://github.com/LyraVoid/FinaSU.git finasu
-          CLANG_URL=$(curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/ZyCromerZ/Clang/releases?per_page=100" | grep -oE 'https://github\.com/ZyCromerZ/Clang/releases/download/[^"]+/Clang-(19|2[0-9])\.[0-9.]+-[0-9]+\.tar\.gz' | head -n 1)
+          CLANG_URL=$(python3 -c '
+          import json, os, re, urllib.request
+          headers = {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]}
+          for page in (1, 2, 3):
+              url = f"https://api.github.com/repos/ZyCromerZ/Clang/releases?per_page=100&page={page}"
+              req = urllib.request.Request(url, headers=headers)
+              releases = json.loads(urllib.request.urlopen(req).read())
+              if not releases:
+                  break
+              for r in releases:
+                  for a in r.get("assets", []):
+                      name = a.get("name", "")
+                      m = re.match(r"^Clang-(\d+)\..*\.(tar\.gz|tar\.zst)$", name)
+                      if m and int(m.group(1)) >= 19:
+                          print(a["browser_download_url"])
+                          raise SystemExit(0)
+          ')
           echo "Downloading Clang from: $CLANG_URL"
           test -n "$CLANG_URL"
-          mkdir -p clang && curl -fSL "$CLANG_URL" | tar -xz -C clang
+          mkdir -p clang
+          if [[ "$CLANG_URL" == *.tar.zst ]]; then
+            curl -fSL "$CLANG_URL" | tar --zstd -xf - -C clang
+          else
+            curl -fSL "$CLANG_URL" | tar -xz -C clang
+          fi
+          if [ ! -f clang/bin/clang ]; then
+            SUBDIR=$(find clang -maxdepth 2 -name clang -path "*/bin/clang" | head -n 1)
+            if [ -n "$SUBDIR" ]; then
+              CLANG_DIR=$(dirname "$(dirname "$SUBDIR")")
+              mv "$CLANG_DIR"/* clang/
+            fi
+          fi
           ./clang/bin/clang --version
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel3
 
@@ -51,42 +81,4 @@ jobs:
             --enable EXT4_FS \
             --enable OVERLAY_FS \
             --enable HEADERS_INSTALL
-          make O=out ARCH=arm64 CC=clang olddefconfig
-
-      - name: Compile Kernel
-        working-directory: kernel
-        run: |
-          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
-          make O=out ARCH=arm64 CC=clang headers_install
-          make -j$(nproc) O=out ARCH=arm64 \
-            CC=clang \
-            CLANG_TRIPLE=aarch64-linux-gnu- \
-            CROSS_COMPILE=aarch64-linux-gnu- \
-            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
-            AR=llvm-ar \
-            NM=llvm-nm \
-            OBJCOPY=llvm-objcopy \
-            OBJDUMP=llvm-objdump \
-            STRIP=llvm-strip \
-            LD=ld.lld \
-            KSU_REQUIRE_PREINIT=1 \
-            KSU_EXPECTED_SIZE2=0x02cc \
-            KSU_EXPECTED_HASH2=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458 \
-            KSU_SECOND_SIGNATURE_RELEASE=1
-
-      - name: Package AnyKernel3 ZIP
-        run: |
-          rm -rf anykernel3/.git anykernel3/modules anykernel3/ramdisk
-          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel3/anykernel.sh
-          sed -i 's|block=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|block=auto;|g' anykernel3/anykernel.sh
-          sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' anykernel3/anykernel.sh
-          cp kernel/out/arch/arm64/boot/Image* anykernel3/
-          [ -f kernel/out/arch/arm64/boot/dtb ] && cp kernel/out/arch/arm64/boot/dtb anykernel3/ || true
-          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
-          cd anykernel3 && zip -r9 "$GITHUB_WORKSPACE/FinaSU-munch-4.19.157.zip" *
-
-      - name: Upload AnyKernel3 ZIP
-        uses: actions/upload-artifact@v4
-        with:
-          name: FinaSU-munch-4.19.157
-          path: FinaSU-munch-4.19.157.zip
+          make O=out ARCH=arm64 CC=clang
