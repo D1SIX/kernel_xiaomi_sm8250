@@ -16,10 +16,10 @@ jobs:
         with:
           path: kernel
 
-      - name: Clone FinaSU & Toolchain & AnyKernel3
+            - name: Clone FinaSU & Toolchain & AnyKernel3
         run: |
           git clone https://github.com/LyraVoid/FinaSU.git finasu
-          mkdir -p clang && curl -L https://github.com/ZyCromerZ/Clang/releases/download/19.0.0git-20240826-release/Clang-19.0.0git-20240826.tar.gz | tar -xz -C clang
+          mkdir -p clang && curl -fSL https://github.com/ZyCromerZ/Clang/releases/download/14.0.6-20261022-release/Clang-14.0.6-20261022.tar.gz | tar -xz -C clang
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel3
 
       - name: Integrate FinaSU & Configure
