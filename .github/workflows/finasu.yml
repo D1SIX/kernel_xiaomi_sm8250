@@ -1,0 +1,68 @@
+name: Build FinaSU Kernel (munch)
+on:
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-22.04
+    steps:
+      - name: Install dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y bc bison build-essential ccache curl flex git libelf-dev libssl-dev python3 zip zstd
+
+      - name: Checkout kernel source
+        uses: actions/checkout@v4
+        with:
+          path: kernel
+
+      - name: Clone FinaSU & Toolchain & AnyKernel3
+        run: |
+          git clone https://github.com/LyraVoid/FinaSU.git finasu
+          mkdir -p clang && curl -L https://github.com/ZyCromerZ/Clang/releases/download/19.0.0git-20240826-release/Clang-19.0.0git-20240826.tar.gz | tar -xz -C clang
+          git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel3
+
+      - name: Integrate FinaSU & Configure
+        working-directory: kernel
+        run: |
+          ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
+          # Change vendor/munch_defconfig to munch_defconfig if your repo puts it in arch/arm64/configs/
+          make O=out ARCH=arm64 vendor/munch_defconfig
+          scripts/config --file out/.config \
+            --enable KSU \
+            --enable KPROBES \
+            --enable KALLSYMS_ALL \
+            --enable EXT4_FS \
+            --enable HEADERS_INSTALL
+
+      - name: Compile Kernel
+        working-directory: kernel
+        run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make -j$(nproc) O=out ARCH=arm64 \
+            CC=clang \
+            CLANG_TRIPLE=aarch64-linux-gnu- \
+            CROSS_COMPILE=aarch64-linux-gnu- \
+            CROSS_COMPILE_ARM32=arm-linux-gnueabi- \
+            LD=ld.lld \
+            KSU_REQUIRE_PREINIT=1 \
+            KSU_EXPECTED_SIZE2=0x02cc \
+            KSU_EXPECTED_HASH2=2d89b50aaf1db013c2b6738f973f48b62ea21a3a8d7216bfec3521065d448458 \
+            KSU_SECOND_SIGNATURE_RELEASE=1
+
+      - name: Package AnyKernel3 ZIP
+        run: |
+          rm -rf anykernel3/.git anykernel3/modules anykernel3/ramdisk
+          sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel3/anykernel.sh
+          sed -i 's|block=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|block=auto;|g' anykernel3/anykernel.sh
+          sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' anykernel3/anykernel.sh
+          cp kernel/out/arch/arm64/boot/Image* anykernel3/
+          [ -f kernel/out/arch/arm64/boot/dtb ] && cp kernel/out/arch/arm64/boot/dtb anykernel3/ || true
+          [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
+          cd anykernel3 && zip -r9 "$GITHUB_WORKSPACE/FinaSU-munch-4.19.157.zip" *
+
+      - name: Upload AnyKernel3 ZIP
+        uses: actions/upload-artifact@v4
+        with:
+          name: FinaSU-munch-4.19.157
+          path: FinaSU-munch-4.19.157.zip
