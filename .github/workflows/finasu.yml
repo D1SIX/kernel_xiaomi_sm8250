@@ -123,6 +123,21 @@ jobs:
               uahdr = uahdr[:idx] + uapatch + uahdr[idx:]
               with open("include/linux/uaccess.h", "w") as f:
                   f.write(uahdr)
+
+          with open("include/linux/tracepoint.h", "r") as f:
+              tphdr = f.read()
+          if "register_trace_prio_" not in tphdr:
+              idx = tphdr.rfind("#endif")
+              tppatch = (
+                  "#ifndef register_trace_prio_\n"
+                  "#define register_trace_prio_(name, probe, data, prio) register_trace_##name((probe), (data))\n"
+                  "#endif\n"
+                  "#define register_trace_prio_sys_enter(probe, data, prio) register_trace_sys_enter((probe), (data))\n"
+                  "#define register_trace_prio_sys_exit(probe, data, prio) register_trace_sys_exit((probe), (data))\n\n"
+              )
+              tphdr = tphdr[:idx] + tppatch + tphdr[idx:]
+              with open("include/linux/tracepoint.h", "w") as f:
+                  f.write(tphdr)
           '
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
           MAKE_ARGS=(
