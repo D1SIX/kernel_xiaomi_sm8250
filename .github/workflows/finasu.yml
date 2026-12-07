@@ -9,7 +9,7 @@ jobs:
       - name: Install dependencies
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache cpio curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git kmod libelf-dev libssl-dev python3 zip zstd
+          sudo apt-get install -y bc bison build-essential cpio curl flex gcc-aarch64-linux-gnu gcc-arm-linux-gnueabi git kmod libelf-dev libssl-dev python3 zip zstd
 
       - name: Checkout kernel source
         uses: actions/checkout@v4
@@ -21,7 +21,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          git clone https://github.com/LyraVoid/FinaSU.git finasu
+          git clone --depth=1 https://github.com/LyraVoid/FinaSU.git finasu
           CLANG_URL=$(python3 -c '
           import json, os, re, urllib.request
           headers = {"Authorization": "Bearer " + os.environ["GITHUB_TOKEN"]}
@@ -35,7 +35,7 @@ jobs:
                   for a in r.get("assets", []):
                       name = a.get("name", "")
                       m = re.match(r"^Clang-(\d+)\..*\.(tar\.gz|tar\.zst)$", name)
-                      if m and int(m.group(1)) >= 19:
+                      if m and 18 <= int(m.group(1)) <= 20:
                           print(a["browser_download_url"])
                           raise SystemExit(0)
           ')
@@ -117,8 +117,7 @@ jobs:
             --enable KPROBES \
             --enable KALLSYMS_ALL \
             --enable EXT4_FS \
-            --enable OVERLAY_FS \
-            --enable HEADERS_INSTALL
+            --enable OVERLAY_FS
           make "${MAKE_ARGS[@]}" olddefconfig
 
       - name: Compile Kernel
@@ -149,8 +148,22 @@ jobs:
           sed -i 's/do.devicecheck=1/do.devicecheck=0/g' anykernel3/anykernel.sh
           sed -i 's|block=/dev/block/platform/omap/omap_hsmmc.0/by-name/boot;|block=auto;|g' anykernel3/anykernel.sh
           sed -i 's/is_slot_device=0;/is_slot_device=auto;/g' anykernel3/anykernel.sh
-          cp kernel/out/arch/arm64/boot/Image* anykernel3/
-          [ -f kernel/out/arch/arm64/boot/dtb ] && cp kernel/out/arch/arm64/boot/dtb anykernel3/ || true
+
+          if [ -f kernel/out/arch/arm64/boot/Image.gz ]; then
+            cp kernel/out/arch/arm64/boot/Image.gz anykernel3/
+          elif [ -f kernel/out/arch/arm64/boot/Image ]; then
+            cp kernel/out/arch/arm64/boot/Image anykernel3/
+          else
+            echo "Error: No kernel Image found!"
+            exit 1
+          fi
+
+          if [ -f kernel/out/arch/arm64/boot/dtb ]; then
+            cp kernel/out/arch/arm64/boot/dtb anykernel3/dtb
+          elif ls kernel/out/arch/arm64/boot/dts/vendor/qcom/*.dtb >/dev/null 2>&1; then
+            cat kernel/out/arch/arm64/boot/dts/vendor/qcom/*.dtb > anykernel3/dtb
+          fi
+
           [ -f kernel/out/arch/arm64/boot/dtbo.img ] && cp kernel/out/arch/arm64/boot/dtbo.img anykernel3/ || true
           cd anykernel3 && zip -r9 "$GITHUB_WORKSPACE/FinaSU-munch-4.19.157.zip" *
 
