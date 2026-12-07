@@ -26,13 +26,15 @@ jobs:
       - name: Integrate FinaSU & Configure
         working-directory: kernel
         run: |
+          export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          sed -i 's/-mllvm -regalloc-enable-advisor=[^ ]*//g; s/-regalloc-enable-advisor=[^ ]*//g' Makefile arch/arm64/Makefile
           ../finasu/kernel/setup.sh --dir "$GITHUB_WORKSPACE/finasu"
           if [ -f arch/arm64/configs/vendor/munch_defconfig ]; then
-            make O=out ARCH=arm64 vendor/munch_defconfig
+            make O=out ARCH=arm64 CC=clang vendor/munch_defconfig
           elif [ -f arch/arm64/configs/munch_defconfig ]; then
-            make O=out ARCH=arm64 munch_defconfig
+            make O=out ARCH=arm64 CC=clang munch_defconfig
           elif [ -f arch/arm64/configs/vendor/kona-perf_defconfig ] && [ -f arch/arm64/configs/vendor/xiaomi/munch.config ]; then
-            make O=out ARCH=arm64 vendor/kona-perf_defconfig vendor/xiaomi/munch.config
+            make O=out ARCH=arm64 CC=clang vendor/kona-perf_defconfig vendor/xiaomi/munch.config
           else
             echo "Could not find a munch defconfig in arch/arm64/configs/"
             find arch/arm64/configs -maxdepth 3 -type f
@@ -45,12 +47,13 @@ jobs:
             --enable EXT4_FS \
             --enable OVERLAY_FS \
             --enable HEADERS_INSTALL
-          make O=out ARCH=arm64 olddefconfig
+          make O=out ARCH=arm64 CC=clang olddefconfig
 
       - name: Compile Kernel
         working-directory: kernel
         run: |
           export PATH="$GITHUB_WORKSPACE/clang/bin:$PATH"
+          make O=out ARCH=arm64 CC=clang headers_install
           make -j$(nproc) O=out ARCH=arm64 \
             CC=clang \
             CLANG_TRIPLE=aarch64-linux-gnu- \
