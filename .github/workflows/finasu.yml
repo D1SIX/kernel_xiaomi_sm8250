@@ -20,9 +20,10 @@ jobs:
       - name: Clone FinaSU & Toolchain & AnyKernel3
         run: |
           git clone https://github.com/LyraVoid/FinaSU.git finasu
-          LATEST_TAG=$(curl -fsSLI -o /dev/null -w '%{url_effective}' https://github.com/ZyCromerZ/Clang/releases/latest | awk -F'/' '{print $NF}')
-          CLANG_ASSET=$(curl -fsSL "https://github.com/ZyCromerZ/Clang/releases/expanded_assets/${LATEST_TAG}" | grep -oE '/ZyCromerZ/Clang/releases/download/[^"]+\.tar\.gz' | head -n 1)
-          mkdir -p clang && curl -fSL "https://github.com${CLANG_ASSET}" | tar -xz -C clang
+          CLANG_URL=$(curl -fsSL -H "Authorization: Bearer ${{ secrets.GITHUB_TOKEN }}" "https://api.github.com/repos/ZyCromerZ/Clang/releases?per_page=100" | grep -oE 'https://github\.com/ZyCromerZ/Clang/releases/download/[^"]+/Clang-(19|2[0-9])\.[0-9.]+-[0-9]+\.tar\.gz' | head -n 1)
+          echo "Downloading Clang from: $CLANG_URL"
+          test -n "$CLANG_URL"
+          mkdir -p clang && curl -fSL "$CLANG_URL" | tar -xz -C clang
           ./clang/bin/clang --version
           git clone --depth=1 https://github.com/osm0sis/AnyKernel3.git anykernel3
 
